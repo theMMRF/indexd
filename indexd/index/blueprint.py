@@ -268,8 +268,12 @@ def get_aliases(record):
     """
     Get all aliases associated with this DID / GUID
     """
-    if visibility.is_restricted():
-        visibility.ensure_visible(blueprint.index_driver.get(record))
+    # Aliases belong to the exact DID, so check that record, not get()'s
+    # DID-or-baseid match.
+    if visibility.is_restricted() and not visibility.visible_only(
+        blueprint.index_driver.get_bulk([record])
+    ):
+        raise NoRecordFound("no record found")
     # error handling done in driver
     aliases = blueprint.index_driver.get_aliases_for_did(record)
 
