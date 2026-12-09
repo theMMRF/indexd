@@ -65,7 +65,11 @@ def get_record(record):
                     raise AliasNoRecordFound("no record found")
                 ret = blueprint.alias_driver.get(record)
             except AliasNoRecordFound:
-                if not blueprint.dist or "no_dist" in flask.request.args:
+                if (
+                    not blueprint.dist
+                    or "no_dist" in flask.request.args
+                    or visibility.is_restricted()
+                ):
                     raise
                 ret = dist_get_record(record)
 

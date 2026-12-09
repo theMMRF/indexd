@@ -177,6 +177,7 @@ When it is on:
 - Records with an empty `authz` list are hidden from restricted callers.
 - Hidden records behave like records that don't exist: lookups return 404, and lists, URL/hash queries, bulk lookups, DRS/DOS endpoints and `/_stats` leave them out.
 - Bundles and alias lists are hidden from restricted callers.
+- Restricted callers never fall back to distributed resolution (`DIST`).
 - Callers using Indexd's own basic-auth credentials, and callers with `read` on `/services/indexd/admin`, see everything.
 - An invalid token returns 401. If Arborist can't be reached, the request returns 503.
 - Indexd refuses to start with the flag on unless Arborist is configured and the default (multi-table) index driver is in use.

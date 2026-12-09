@@ -1927,8 +1927,8 @@ class SQLAlchemyIndexDriver(IndexDriverABC):
         If ``visible_to`` is provided, bundles (which have no authz) are left
         out and only readable objects are returned.
         """
-        limit = int((limit / 2) + 1)
         if visible_to is None:
+            limit = int((limit / 2) + 1)
             bundle = self.get_bundle_list(start=start, limit=limit, page=page)
         else:
             bundle = []
