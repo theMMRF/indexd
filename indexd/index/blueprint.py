@@ -342,11 +342,26 @@ def delete_one_alias(record, alias):
     return flask.jsonify("Aliases deleted successfully"), 200
 
 
+def _ensure_did_visible(record):
+    """
+    Version routes accept a DID or a base ID. When ``record`` is a DID the
+    caller can't read, 404 instead of following it to its siblings.
+    """
+    if not visibility.is_restricted():
+        return
+    try:
+        did_record = blueprint.index_driver.get(record)
+    except NoRecordFound:
+        return
+    visibility.ensure_visible(did_record)
+
+
 @blueprint.route("/index/<path:record>/versions", methods=["GET"])
 def get_all_index_record_versions(record):
     """
     Get all record versions
     """
+    _ensure_did_visible(record)
     ret = blueprint.index_driver.get_all_versions(record)
     if visibility.is_restricted():
         visible = visibility.visible_only(ret[i] for i in sorted(ret))
@@ -385,6 +400,7 @@ def get_latest_index_record_versions(record):
     Get the latest record version
     """
     has_version = flask.request.args.get("has_version", "").lower() == "true"
+    _ensure_did_visible(record)
     ret = blueprint.index_driver.get_latest_version(record, has_version=has_version)
     visibility.ensure_visible(ret)
 

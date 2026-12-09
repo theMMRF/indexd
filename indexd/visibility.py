@@ -39,6 +39,22 @@ ENV_VAR = "INDEXD_ENFORCE_READ_AUTHZ"
 ADMIN_RESOURCE = "/services/indexd/admin"
 READ_SERVICES = ("indexd", "*")
 READ_METHODS = ("read", "*")
+# Endpoints that never return record data, so they skip Arborist (health checks
+# must keep working while Arborist is down).
+NO_RECORD_ENDPOINTS = frozenset(
+    {
+        "static",
+        "index.get_dist_config",
+        "index.health_check",
+        "index.version",
+        "guid.mint_guid",
+        "guid.get_prefix",
+    }
+)
+# POST endpoints that only read records.
+READ_POST_ENDPOINTS = frozenset(
+    {"bulk.bulk_get_documents", "drs.get_drs_object", "drs.post_drs_records"}
+)
 
 
 class ReadAuthorizationError(Exception):
@@ -181,6 +197,26 @@ def get_read_scope():
         scope = _resolve_scope()
         environ["indexd.read_scope"] = scope
     return scope
+
+
+def resolve_before_read():
+    """
+    ``before_request`` hook: resolve the caller before a read handler looks up
+    any record, so an invalid token or an Arborist outage fails the same way
+    whether or not the requested record exists.
+    """
+    endpoint = flask.request.endpoint
+    if (
+        not is_enabled()
+        or endpoint is None
+        or endpoint in NO_RECORD_ENDPOINTS
+        or (
+            flask.request.method not in ("GET", "HEAD", "OPTIONS")
+            and endpoint not in READ_POST_ENDPOINTS
+        )
+    ):
+        return
+    get_read_scope()
 
 
 def query_scope():

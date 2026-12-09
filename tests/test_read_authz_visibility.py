@@ -286,6 +286,12 @@ def test_pagination_counts_only_visible_records(client, records, enabled):
     first_page = client.get("/index/?limit=3&page=0", headers=bearer("bob")).json
     assert len(first_page["records"]) == 3
 
+    # no page space is held back for bundles a restricted caller can't see
+    page = client.get("/index/?form=all&limit=4", headers=bearer("bob")).json
+    assert len(page["records"]) == 4
+    page = client.get("/ga4gh/drs/v1/objects?limit=4", headers=bearer("bob")).json
+    assert len(page["drs_objects"]) == 4
+
 
 @pytest.mark.parametrize("caller", ["anonymous", "alice", "bob"])
 def test_direct_lookups_return_404_for_hidden_records(
@@ -433,7 +439,19 @@ def test_invalid_credentials_fail_closed(client, records, enabled):
     assert res.status_code == 401
     assert "records" not in res.json
 
-    res = client.get(f"/index/{records['open']}", headers=bearer("expired"))
+    # the same answer whether or not the record exists
+    for did in (records["open"], records["embargo"], "dg.TEST/no-such-record"):
+        for path in (f"/index/{did}", f"/index/{did}/versions", f"/{did}"):
+            assert client.get(path, headers=bearer("expired")).status_code == 401
+        res = client.post(f"/ga4gh/drs/v1/objects/{did}", headers=bearer("expired"))
+        assert res.status_code == 401
+
+    assert client.get("/ga4gh/drs/v1/service-info", headers=bearer("expired")).status_code == 401
+    res = client.options(
+        "/ga4gh/drs/v1/objects",
+        json={"bulk_object_ids": [records["open"]]},
+        headers=bearer("expired"),
+    )
     assert res.status_code == 401
 
     res = client.get(
@@ -449,8 +467,11 @@ def test_arborist_outage_fails_closed(client, records, enabled):
     res = client.get("/index/", headers=bearer("down"))
     assert res.status_code == 503
     assert "records" not in res.json
-    res = client.get(f"/ga4gh/drs/v1/objects/{records['open']}", headers=bearer("down"))
-    assert res.status_code == 503
+    for did in (records["open"], "dg.TEST/no-such-record"):
+        res = client.get(f"/ga4gh/drs/v1/objects/{did}", headers=bearer("down"))
+        assert res.status_code == 503
+    # health checks don't depend on Arborist
+    assert client.get("/_status", headers=bearer("down")).status_code == 200
 
 
 def test_scope_is_resolved_once_per_request(client, records, enabled):
@@ -484,6 +505,9 @@ def test_versions_only_include_visible_versions(client, user, records, enabled):
 
     # the latest version is hidden from alice
     assert client.get(f"/index/{did}/latest", headers=bearer("alice")).status_code == 404
+    # and so is the version family when she asks by the hidden DID
+    for path in (f"/index/{new_did}/versions", f"/index/{new_did}/latest"):
+        assert client.get(path, headers=bearer("alice")).status_code == 404
     assert client.get(f"/index/{did}/latest", headers=bearer("bob")).status_code == 200
 
 

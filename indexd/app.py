@@ -55,6 +55,7 @@ def app_init(app, settings=None):
 
     app.auth = app_settings["auth"]
     visibility.configure(app, app_settings["config"]["INDEX"]["driver"], app.auth)
+    app.before_request(visibility.resolve_before_read)
     app.register_error_handler(
         visibility.ReadAuthorizationError, visibility.handle_read_authorization_error
     )

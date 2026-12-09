@@ -36,7 +36,7 @@ def get_dos_record(record):
                     raise AliasNoRecordFound("no record found")
                 ret = blueprint.alias_driver.get(record)
             except AliasNoRecordFound:
-                if not blueprint.dist:
+                if not blueprint.dist or visibility.is_restricted():
                     raise
                 ret = dist_get_record(record)
 
