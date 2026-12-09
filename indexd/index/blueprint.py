@@ -349,13 +349,9 @@ def _ensure_did_visible(record):
     """
     if not visibility.is_restricted():
         return
-    try:
-        did_record = blueprint.index_driver.get(record)
-    except NoRecordFound:
-        return
-    # get() also resolves a base ID to its newest version; leave those to the
-    # result filters so older readable versions stay visible.
-    if did_record.get("did") == record:
+    # Exact DID match only: a base ID is left to the result filters so older
+    # readable versions stay visible.
+    for did_record in blueprint.index_driver.get_bulk([record]):
         visibility.ensure_visible(did_record)
 
 
