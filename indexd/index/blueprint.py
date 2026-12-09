@@ -353,7 +353,10 @@ def _ensure_did_visible(record):
         did_record = blueprint.index_driver.get(record)
     except NoRecordFound:
         return
-    visibility.ensure_visible(did_record)
+    # get() also resolves a base ID to its newest version; leave those to the
+    # result filters so older readable versions stay visible.
+    if did_record.get("did") == record:
+        visibility.ensure_visible(did_record)
 
 
 @blueprint.route("/index/<path:record>/versions", methods=["GET"])
