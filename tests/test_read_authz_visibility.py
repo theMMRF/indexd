@@ -508,6 +508,9 @@ def test_versions_only_include_visible_versions(client, user, records, enabled):
     # and so is the version family when she asks by the hidden DID
     for path in (f"/index/{new_did}/versions", f"/index/{new_did}/latest"):
         assert client.get(path, headers=bearer("alice")).status_code == 404
+    # asking by base ID still lists the versions she can read
+    by_base = client.get(f"/index/{rec['baseid']}/versions", headers=bearer("alice"))
+    assert [v["did"] for v in by_base.json.values()] == [rec["did"]]
     assert client.get(f"/index/{did}/latest", headers=bearer("bob")).status_code == 200
 
 
