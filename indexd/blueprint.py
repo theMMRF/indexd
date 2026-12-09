@@ -6,6 +6,7 @@ from dosclient.client import DOSClient
 from hsclient.client import HSClient
 
 from indexd.utils import hint_match
+from indexd import visibility
 
 from indexd.errors import AuthError
 from indexd.errors import UserError
@@ -25,6 +26,9 @@ def get_alias(alias):
     """
     Return alias associated information.
     """
+    if visibility.is_restricted():
+        # legacy aliases have no authz, so they are only shown to unrestricted callers
+        raise AliasNoRecordFound("no record found")
     info = blueprint.alias_driver.get(alias)
 
     start = 0
@@ -49,15 +53,23 @@ def get_record(record):
     """
 
     try:
-        ret = blueprint.index_driver.get_with_nonstrict_prefix(record)
+        ret = visibility.ensure_visible(
+            blueprint.index_driver.get_with_nonstrict_prefix(record)
+        )
     except IndexNoRecordFound:
         try:
-            ret = blueprint.index_driver.get_by_alias(record)
+            ret = visibility.ensure_visible(blueprint.index_driver.get_by_alias(record))
         except IndexNoRecordFound:
             try:
+                if visibility.is_restricted():
+                    raise AliasNoRecordFound("no record found")
                 ret = blueprint.alias_driver.get(record)
             except AliasNoRecordFound:
-                if not blueprint.dist or "no_dist" in flask.request.args:
+                if (
+                    not blueprint.dist
+                    or "no_dist" in flask.request.args
+                    or visibility.is_restricted()
+                ):
                     raise
                 ret = dist_get_record(record)
 

@@ -18,6 +18,7 @@ from .drs.blueprint import blueprint as indexd_guid_blueprint
 from .guid.blueprint import blueprint as indexd_drs_blueprint
 from .blueprint import blueprint as cross_blueprint
 from indexd.urls.blueprint import blueprint as index_urls_blueprint
+from indexd import visibility
 from cachelib import SimpleCache
 
 
@@ -53,6 +54,11 @@ def app_init(app, settings=None):
     validate_config(settings)
 
     app.auth = settings["auth"]
+    visibility.configure(app, settings["config"]["INDEX"]["driver"], app.auth)
+    app.before_request(visibility.resolve_before_read)
+    app.register_error_handler(
+        visibility.ReadAuthorizationError, visibility.handle_read_authorization_error
+    )
     app.hostname = os.environ.get("HOSTNAME") or "http://example.io"
     app.register_blueprint(indexd_bulk_blueprint)
     app.register_blueprint(indexd_index_blueprint)
