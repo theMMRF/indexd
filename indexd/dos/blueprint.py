@@ -4,6 +4,7 @@ from indexd.blueprint import dist_get_record
 
 from indexd.errors import AuthError
 from indexd.errors import UserError
+from indexd import visibility
 from indexd.alias.errors import NoRecordFound as AliasNoRecordFound
 from indexd.index.errors import NoRecordFound as IndexNoRecordFound
 
@@ -22,15 +23,17 @@ def get_dos_record(record):
     Returns DOS Schema
     """
     try:
-        ret = blueprint.index_driver.get(record)
+        ret = visibility.ensure_visible(blueprint.index_driver.get(record))
         # record may be a baseID or a DID / GUID. If record is a baseID, ret["did"] is the latest GUID for that record.
         ret["alias"] = blueprint.index_driver.get_aliases_for_did(ret["did"])
     except IndexNoRecordFound:
         try:
-            ret = blueprint.index_driver.get_by_alias(record)
+            ret = visibility.ensure_visible(blueprint.index_driver.get_by_alias(record))
             ret["alias"] = blueprint.index_driver.get_aliases_for_did(ret["did"])
         except IndexNoRecordFound:
             try:
+                if visibility.is_restricted():
+                    raise AliasNoRecordFound("no record found")
                 ret = blueprint.alias_driver.get(record)
             except AliasNoRecordFound:
                 if not blueprint.dist:
@@ -70,7 +73,11 @@ def list_dos_records():
         hashes = None
 
     records = blueprint.index_driver.ids(
-        start=start, limit=limit, urls=url, hashes=hashes
+        start=start,
+        limit=limit,
+        urls=url,
+        hashes=hashes,
+        **visibility.scope_kwargs(),
     )
 
     for record in records:
