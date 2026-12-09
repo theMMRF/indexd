@@ -21,6 +21,7 @@ from .guid.blueprint import blueprint as indexd_drs_blueprint
 from .blueprint import blueprint as cross_blueprint
 from indexd.urls.blueprint import blueprint as index_urls_blueprint
 from indexd.utils import recursive_dict_update
+from indexd import visibility
 from cachelib import SimpleCache
 
 
@@ -53,6 +54,10 @@ def app_init(app, settings=None):
     validate_config(app_settings)
 
     app.auth = app_settings["auth"]
+    visibility.configure(app, app_settings["config"]["INDEX"]["driver"], app.auth)
+    app.register_error_handler(
+        visibility.ReadAuthorizationError, visibility.handle_read_authorization_error
+    )
     app.hostname = os.environ.get("HOSTNAME") or "http://example.io"
     app.register_blueprint(indexd_bulk_blueprint)
     app.register_blueprint(indexd_index_blueprint)

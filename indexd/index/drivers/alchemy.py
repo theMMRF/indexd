@@ -14,13 +14,16 @@ from sqlalchemy import (
     String,
     Text,
     and_,
+    exists,
+    false,
     func,
+    not_,
     or_,
     select,
 )
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import joinedload, relationship, sessionmaker
+from sqlalchemy.orm import aliased, joinedload, relationship, sessionmaker
 from sqlalchemy.orm.exc import MultipleResultsFound, NoResultFound
 
 from indexd import auth
@@ -423,6 +426,58 @@ def get_stats(session, month=None, year=None):
     return (stats.total_record_count, stats.total_record_bytes)
 
 
+def visible_records_clause(scope, did_column):
+    """
+    SQL condition that is true for records the scope can read: the record has
+    at least one authz resource, and every one of them is covered by a prefix.
+
+    Args:
+        scope (indexd.visibility.ReadScope): a restricted read scope
+        did_column: the column holding the record's did in the outer query
+    """
+    if not scope.prefixes:
+        return false()
+    # Aliases keep these subqueries independent of any authz join in the outer
+    # query, so only the outer record is correlated.
+    any_authz = aliased(IndexRecordAuthz)
+    has_authz = exists().where(any_authz.did == did_column)
+    authz = aliased(IndexRecordAuthz)
+    covered = or_(
+        *(
+            or_(
+                authz.resource == prefix,
+                authz.resource.startswith(prefix + "/", autoescape=True),
+            )
+            for prefix in scope.prefixes
+        )
+    )
+    has_uncovered = exists().where(and_(authz.did == did_column, not_(covered)))
+    return and_(has_authz, ~has_uncovered)
+
+
+def get_visible_stats(session, scope, month=None, year=None):
+    """
+    Count and total size of the records visible to ``scope``, computed from the
+    records themselves because the stats table covers every record.
+    With month/year, counts records created up to the end of that month.
+    """
+    query = session.query(
+        func.count(IndexRecord.did), func.coalesce(func.sum(IndexRecord.size), 0)
+    ).filter(visible_records_clause(scope, IndexRecord.did))
+    if month is not None and year is not None:
+        month, year = int(month), int(year)
+        if not 1 <= month <= 12:
+            raise UserError("month must be between 1 and 12")
+        end = (
+            datetime.datetime(year + 1, 1, 1)
+            if month == 12
+            else datetime.datetime(year, month + 1, 1)
+        )
+        query = query.filter(IndexRecord.created_date < end)
+    count, total_size = query.one()
+    return (count, int(total_size))
+
+
 class SQLAlchemyIndexDriver(IndexDriverABC):
     """
     SQLAlchemy implementation of index driver.
@@ -486,12 +541,18 @@ class SQLAlchemyIndexDriver(IndexDriverABC):
         ids=None,
         urls_metadata=None,
         negate_params=None,
+        visible_to=None,
     ):
         """
         Returns list of records stored by the backend.
+
+        If ``visible_to`` (an ``indexd.visibility.ReadScope``) is provided, only
+        records readable in that scope are returned.
         """
         with self.session as session:
             query = session.query(IndexRecord)
+            if visible_to is not None:
+                query = query.filter(visible_records_clause(visible_to, IndexRecord.did))
 
             # Enable joinedload on all relationships so that we won't have to
             # do a bunch of selects when we assemble our response.
@@ -732,9 +793,12 @@ class SQLAlchemyIndexDriver(IndexDriverABC):
                             query = query.filter(~IndexRecord.did.in_(sub.subquery()))
         return query
 
-    def get_urls(self, size=None, hashes=None, ids=None, start=0, limit=100):
+    def get_urls(
+        self, size=None, hashes=None, ids=None, start=0, limit=100, visible_to=None
+    ):
         """
         Returns a list of urls matching supplied size/hashes/dids.
+        If ``visible_to`` is provided, only urls of readable records are returned.
         """
         if size is None and hashes is None and ids is None:
             raise UserError("Please provide size/hashes/ids to filter")
@@ -743,6 +807,8 @@ class SQLAlchemyIndexDriver(IndexDriverABC):
             query = session.query(IndexRecordUrl)
 
             query = query.join(IndexRecordUrl.index_record)
+            if visible_to is not None:
+                query = query.filter(visible_records_clause(visible_to, IndexRecord.did))
             if size:
                 query = query.filter(IndexRecord.size == size)
             if hashes:
@@ -1854,13 +1920,20 @@ class SQLAlchemyIndexDriver(IndexDriverABC):
         ids=None,
         urls_metadata=None,
         negate_params=None,
+        visible_to=None,
     ):
         """
         Gets bundles and objects and orders them by created time.
+        If ``visible_to`` is provided, bundles (which have no authz) are left
+        out and only readable objects are returned.
         """
         limit = int((limit / 2) + 1)
-        bundle = self.get_bundle_list(start=start, limit=limit, page=page)
+        if visible_to is None:
+            bundle = self.get_bundle_list(start=start, limit=limit, page=page)
+        else:
+            bundle = []
         objects = self.ids(
+            visible_to=visible_to,
             limit=limit,
             page=page,
             start=start,
@@ -1908,8 +1981,10 @@ class SQLAlchemyIndexDriver(IndexDriverABC):
 
             session.delete(record)
 
-    def get_stats(self, month=None, year=None):
+    def get_stats(self, month=None, year=None, visible_to=None):
         with self.session as session:
+            if visible_to is not None:
+                return get_visible_stats(session, visible_to, month, year)
             return get_stats(session, month, year)
 
 
