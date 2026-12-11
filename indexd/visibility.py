@@ -111,6 +111,9 @@ def configure(app, index_driver, auth_driver):
         raise RuntimeError(
             f"{CONFIG_KEY} is not supported with the single-table index driver"
         )
+    # The SQL visibility filter uses LIKE, which is case-insensitive on SQLite.
+    if index_driver.engine.dialect.name != "postgresql":
+        raise RuntimeError(f"{CONFIG_KEY} requires a PostgreSQL index database")
     if auth_driver is None or getattr(auth_driver, "arborist", None) is None:
         raise RuntimeError(f"{CONFIG_KEY} requires Arborist to be configured")
     logger.info("Read authz filtering is enabled: records are visible per authz")

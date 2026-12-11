@@ -249,6 +249,20 @@ def test_startup_rejects_single_table_driver(app):
         visibility.configure(test_app, driver, app.auth)
 
 
+def test_startup_rejects_non_postgres_index_database(app):
+    from types import SimpleNamespace
+
+    from flask import Flask
+    from sqlalchemy import create_engine
+
+    test_app = Flask("test")
+    test_app.config[visibility.CONFIG_KEY] = True
+    # A stand-in driver: a real one would rebind the shared table metadata.
+    driver = SimpleNamespace(engine=create_engine("sqlite://"))
+    with pytest.raises(RuntimeError, match="PostgreSQL"):
+        visibility.configure(test_app, driver, app.auth)
+
+
 # --- enabled ----------------------------------------------------------------
 
 

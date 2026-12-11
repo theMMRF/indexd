@@ -180,7 +180,7 @@ When it is on:
 - Restricted callers never fall back to distributed resolution (`DIST`).
 - Callers using Indexd's own basic-auth credentials, and callers with `read` on `/services/indexd/admin`, see everything.
 - An invalid token returns 401. If Arborist can't be reached, the request returns 503.
-- Indexd refuses to start with the flag on unless Arborist is configured and the default (multi-table) index driver is in use.
+- Indexd refuses to start with the flag on unless Arborist is configured and the default (multi-table) index driver is in use on PostgreSQL.
 
 Services that read Indexd without credentials (for example Fence resolving a GUID, or Sheepdog checking a file's `object_id`) need to send the caller's token or service credentials once this is on.
 
