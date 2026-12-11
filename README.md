@@ -167,6 +167,23 @@ If Indexd is used with other Gen3 software, specifically the services related to
 
 The additional usage of the Gen3 Auth services will enable data access through signed URLs, with authorization checks based on the `authz` field in Indexd.
 
+#### Read visibility (`ENFORCE_READ_AUTHZ`)
+
+Setting `ENFORCE_READ_AUTHZ = True` in the config (or `INDEXD_ENFORCE_READ_AUTHZ=true` in the environment) makes record reads follow the `authz` field too. It is off by default.
+
+When it is on:
+
+- A record is visible only if the caller has `read` on the `indexd` service (or `*`) for every resource in its `authz` list, according to Arborist's auth mapping for the caller's bearer token. Anonymous callers get the anonymous mapping. A grant on a resource also covers its sub-resources (`/programs/P` covers `/programs/P/projects/X`).
+- Records with an empty `authz` list are hidden from restricted callers.
+- Hidden records behave like records that don't exist: lookups return 404, and lists, URL/hash queries, bulk lookups, DRS/DOS endpoints and `/_stats` leave them out.
+- Bundles and alias lists are hidden from restricted callers.
+- Restricted callers never fall back to distributed resolution (`DIST`).
+- Callers using Indexd's own basic-auth credentials, and callers with `read` on `/services/indexd/admin`, see everything.
+- An invalid token returns 401. If Arborist can't be reached, the request returns 503.
+- Indexd refuses to start with the flag on unless Arborist is configured and the default (multi-table) index driver is in use on PostgreSQL.
+
+Services that read Indexd without credentials (for example Fence resolving a GUID, or Sheepdog checking a file's `object_id`) need to send the caller's token or service credentials once this is on.
+
 ### Distributed Resolution: Utilizing Prefixes in GUIDs
 
 <div align="center">

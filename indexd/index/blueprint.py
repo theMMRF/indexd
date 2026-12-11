@@ -6,6 +6,7 @@ import jsonschema
 from ..version_data import VERSION, COMMIT
 
 from indexd import auth
+from indexd import visibility
 
 from indexd.errors import AuthError, AuthzError
 from indexd.errors import UserError
@@ -133,12 +134,19 @@ def get_index(form=None):
             raise UserError("negate_params must be a valid json string")
 
     form = flask.request.args.get("form") if not form else form
+    scope_kwargs = visibility.scope_kwargs()
     if form == "bundle":
-        records = blueprint.index_driver.get_bundle_list(
-            start=start, limit=limit, page=page
+        # bundles have no authz, so they are only listed for unrestricted callers
+        records = (
+            []
+            if scope_kwargs
+            else blueprint.index_driver.get_bundle_list(
+                start=start, limit=limit, page=page
+            )
         )
     elif form == "all":
         records = blueprint.index_driver.get_bundle_and_object_list(
+            **scope_kwargs,
             limit=limit,
             page=page,
             start=start,
@@ -157,6 +165,7 @@ def get_index(form=None):
         )
     else:
         records = blueprint.index_driver.ids(
+            **scope_kwargs,
             start=start,
             limit=limit,
             page=page,
@@ -235,7 +244,12 @@ def get_urls():
     validate_hashes(**hashes)
 
     urls = blueprint.index_driver.get_urls(
-        size=size, ids=ids, hashes=hashes, start=start, limit=limit
+        size=size,
+        ids=ids,
+        hashes=hashes,
+        start=start,
+        limit=limit,
+        **visibility.scope_kwargs(),
     )
 
     ret = {"urls": urls, "limit": limit, "start": start, "size": size, "hashes": hashes}
@@ -254,6 +268,12 @@ def get_aliases(record):
     """
     Get all aliases associated with this DID / GUID
     """
+    # Aliases belong to the exact DID, so check that record, not get()'s
+    # DID-or-baseid match.
+    if visibility.is_restricted() and not visibility.visible_only(
+        blueprint.index_driver.get_bulk([record])
+    ):
+        raise NoRecordFound("no record found")
     # error handling done in driver
     aliases = blueprint.index_driver.get_aliases_for_did(record)
 
@@ -326,12 +346,31 @@ def delete_one_alias(record, alias):
     return flask.jsonify("Aliases deleted successfully"), 200
 
 
+def _ensure_did_visible(record):
+    """
+    Version routes accept a DID or a base ID. When ``record`` is a DID the
+    caller can't read, 404 instead of following it to its siblings.
+    """
+    if not visibility.is_restricted():
+        return
+    # Exact DID match only: a base ID is left to the result filters so older
+    # readable versions stay visible.
+    for did_record in blueprint.index_driver.get_bulk([record]):
+        visibility.ensure_visible(did_record)
+
+
 @blueprint.route("/index/<path:record>/versions", methods=["GET"])
 def get_all_index_record_versions(record):
     """
     Get all record versions
     """
+    _ensure_did_visible(record)
     ret = blueprint.index_driver.get_all_versions(record)
+    if visibility.is_restricted():
+        visible = visibility.visible_only(ret[i] for i in sorted(ret))
+        if not visible:
+            raise NoRecordFound("no record found")
+        ret = dict(enumerate(visible))
 
     return flask.jsonify(ret), 200
 
@@ -364,7 +403,9 @@ def get_latest_index_record_versions(record):
     Get the latest record version
     """
     has_version = flask.request.args.get("has_version", "").lower() == "true"
+    _ensure_did_visible(record)
     ret = blueprint.index_driver.get_latest_version(record, has_version=has_version)
+    visibility.ensure_visible(ret)
 
     return flask.jsonify(ret), 200
 
@@ -378,6 +419,7 @@ def get_index_record(record):
     Returns a record.
     """
     ret = blueprint.index_driver.get_with_nonstrict_prefix(record)
+    visibility.ensure_visible(ret)
     urls_meta = ret.get("urls_metadata", [])
     if urls_meta:
         for location, metadata in urls_meta.items():
@@ -662,14 +704,17 @@ def stats():
     month = flask.request.args.get("month")
     year = flask.request.args.get("year")
 
+    scope_kwargs = visibility.scope_kwargs()
     if month is None and year is None:
-        filecount, totalfilesize = blueprint.index_driver.get_stats()
+        filecount, totalfilesize = blueprint.index_driver.get_stats(**scope_kwargs)
     elif month is None or year is None:
         raise UserError(
             "Please call this endpoint with both month/year or neither month/year"
         )
     else:
-        filecount, totalfilesize = blueprint.index_driver.get_stats(month, year)
+        filecount, totalfilesize = blueprint.index_driver.get_stats(
+            month, year, **scope_kwargs
+        )
 
     base = {"fileCount": filecount, "totalFileSize": totalfilesize}
 
@@ -814,6 +859,9 @@ def get_bundle_record_with_id(bundle_id):
 
     expand = True if flask.request.args.get("expand") == "true" else False
 
+    if visibility.is_restricted():
+        # bundles have no authz, so they are only shown to unrestricted callers
+        raise NoRecordFound("no record found")
     ret = blueprint.index_driver.get_with_nonstrict_prefix(bundle_id)
 
     ret = bundle_to_drs(ret, expand=expand, is_content=False)
