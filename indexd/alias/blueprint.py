@@ -6,6 +6,7 @@ from indexd.auth import authorize
 
 from indexd.errors import AuthError
 from indexd.errors import UserError
+from indexd import visibility
 
 from .schema import PUT_RECORD_SCHEMA
 
@@ -73,9 +74,13 @@ def get_alias():
     if limit < 0 or limit > 1024:
         raise UserError("limit must be between 0 and 1024")
 
-    aliases = blueprint.alias_driver.aliases(
-        start=start, limit=limit, size=size, hashes=hashes
-    )
+    if visibility.is_restricted():
+        # legacy aliases have no authz, so they are only listed for unrestricted callers
+        aliases = []
+    else:
+        aliases = blueprint.alias_driver.aliases(
+            start=start, limit=limit, size=size, hashes=hashes
+        )
 
     base = {
         "aliases": aliases,

@@ -4,6 +4,7 @@ from flask import Blueprint, Response, request
 from flask.json import jsonify
 
 from indexd.errors import UserError
+from indexd import visibility
 from indexd.index.drivers.query.urls import AlchemyURLsQueryDriver
 from indexd.index.drivers.single_table_alchemy import SingleTableSQLAlchemyIndexDriver
 
@@ -31,7 +32,7 @@ def query():
             `
     """
 
-    record_list = blueprint.driver.query_urls(**request.args.to_dict())
+    record_list = blueprint.driver.query_urls(**_query_args())
     return Response(
         json.dumps(record_list, indent=2, separators=(", ", ": ")),
         200,
@@ -60,12 +61,21 @@ def query_metadata():
             `
     """
 
-    record_list = blueprint.driver.query_metadata_by_key(**request.args.to_dict())
+    record_list = blueprint.driver.query_metadata_by_key(**_query_args())
     return Response(
         json.dumps(record_list, indent=2, separators=(", ", ": ")),
         200,
         mimetype="application/json",
     )
+
+
+def _query_args():
+    """Request parameters plus the caller's read scope, when it is restricted."""
+    args = request.args.to_dict()
+    if "visible_to" in args:
+        raise UserError("Unexpected query parameter(s) ['visible_to']")
+    args.update(visibility.scope_kwargs())
+    return args
 
 
 @blueprint.record

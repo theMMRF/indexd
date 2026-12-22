@@ -4,6 +4,7 @@ import json
 import flask
 
 from indexd.errors import UserError
+from indexd import visibility
 from indexd.index.drivers.alchemy import IndexRecord, IndexRecordUrl
 from sqlalchemy.orm import joinedload
 
@@ -28,7 +29,7 @@ def bulk_get_documents():
     # ensure strings
     guids = [str(guid) for guid in ids]
 
-    docs = blueprint.index_driver.get_bulk(guid_list=guids)
+    docs = visibility.visible_only(blueprint.index_driver.get_bulk(guid_list=guids))
 
     return flask.Response(json.dumps(docs), 200, mimetype="application/json")
 

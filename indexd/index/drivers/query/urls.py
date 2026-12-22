@@ -5,6 +5,7 @@ from indexd.index.drivers.alchemy import (
     IndexRecord,
     IndexRecordUrl,
     IndexRecordUrlMetadata,
+    visible_records_clause,
 )
 from indexd.index.drivers.query import URLsQueryDriver
 
@@ -33,6 +34,7 @@ class AlchemyURLsQueryDriver(URLsQueryDriver):
         offset=0,
         limit=1000,
         fields="did,urls",
+        visible_to=None,
         **kwargs
     ):
         if kwargs:
@@ -51,6 +53,10 @@ class AlchemyURLsQueryDriver(URLsQueryDriver):
             query = session.query(
                 IndexRecordUrl.did, q_func["string_agg"](IndexRecordUrl.url, ",")
             )
+            if visible_to is not None:
+                query = query.filter(
+                    visible_records_clause(visible_to, IndexRecordUrl.did)
+                )
 
             # add version filter if versioned is not None
             if versioned is True:  # retrieve only those with a version number
@@ -98,6 +104,7 @@ class AlchemyURLsQueryDriver(URLsQueryDriver):
         offset=0,
         limit=1000,
         fields="did,urls,rev",
+        visible_to=None,
         **kwargs
     ):
         if kwargs:
@@ -116,6 +123,8 @@ class AlchemyURLsQueryDriver(URLsQueryDriver):
                 IndexRecordUrlMetadata.key == key,
                 IndexRecordUrlMetadata.value == value,
             )
+            if visible_to is not None:
+                query = query.filter(visible_records_clause(visible_to, IndexRecord.did))
 
             # filter by version
             if versioned is True:

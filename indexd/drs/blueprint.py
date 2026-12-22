@@ -11,6 +11,7 @@ from indexd.errors import UserError
 from indexd.index.errors import NoRecordFound as IndexNoRecordFound
 from indexd.errors import IndexdUnexpectedError
 from indexd.utils import reverse_url, lookup_bucket_region, get_bucket_regions
+from indexd import visibility
 from urllib.parse import urlparse
 
 blueprint = flask.Blueprint("drs", __name__)
@@ -61,7 +62,9 @@ def get_drs_service_info():
     object_count = None
     total_object_size = None
     try:
-        object_count, total_object_size = blueprint.index_driver.get_stats()
+        object_count, total_object_size = blueprint.index_driver.get_stats(
+            **visibility.scope_kwargs()
+        )
     except Exception as e:
         logger.warning(f"Could not retrieve stats for service-info response: {e}")
 
@@ -95,7 +98,9 @@ def get_drs_object(object_id):
     """
     expand = True if flask.request.args.get("expand") == "true" else False
 
-    ret = blueprint.index_driver.get_with_nonstrict_prefix(object_id)
+    ret = visibility.ensure_visible(
+        blueprint.index_driver.get_with_nonstrict_prefix(object_id)
+    )
 
     data = indexd_to_drs(ret, expand=expand)
 
@@ -136,15 +141,23 @@ def list_drs_records():
         except ValueError as err:
             raise UserError("page must be an integer")
 
+    scope_kwargs = visibility.scope_kwargs()
     if form == "bundle":
-        records = blueprint.index_driver.get_bundle_list(
-            start=start, limit=limit, page=page
+        # bundles have no authz, so they are only listed for unrestricted callers
+        records = (
+            []
+            if scope_kwargs
+            else blueprint.index_driver.get_bundle_list(
+                start=start, limit=limit, page=page
+            )
         )
     elif form == "object":
-        records = blueprint.index_driver.ids(start=start, limit=limit, page=page)
+        records = blueprint.index_driver.ids(
+            start=start, limit=limit, page=page, **scope_kwargs
+        )
     else:
         records = blueprint.index_driver.get_bundle_and_object_list(
-            start=start, limit=limit, page=page
+            start=start, limit=limit, page=page, **scope_kwargs
         )
     ret = {
         "drs_objects": [indexd_to_drs(record, True) for record in records],
@@ -263,10 +276,13 @@ def create_drs_uri(did):
 
 def resolve_single_object_auth(object_id: str) -> dict:
     """Returns dict with object's authorization metadata"""
+    scope = visibility.get_read_scope()
 
     # Extract authz metadata for object id
     try:
         ret = blueprint.index_driver.get_with_nonstrict_prefix(object_id)
+        if not scope.can_read(ret.get("authz")):
+            raise IndexNoRecordFound("no record found")
         authz_path_list = ret["authz"]
         authz_metadata = copy.deepcopy(blueprint.drs_authorization_metadata)
         preferred_type = blueprint.default_preferred_type
@@ -360,8 +376,8 @@ def resolve_bulk_object_auth(id_list: list[str], auth_only=True) -> dict:
         "resolved": 0,
         "unresolved": total_requested,  # nothing is resolved at the start
     }
-    # Bulk retrieve docs from id list
-    docs = blueprint.index_driver.get_bulk(id_list)
+    # Bulk retrieve docs from id list; hidden records are reported as not found
+    docs = visibility.visible_only(blueprint.index_driver.get_bulk(id_list))
     doc_dids = [doc["did"] for doc in docs]
     # Annotate if an original id(s) is not returned in bulk call (record as unresolved, index not found)
     for i in id_list:
